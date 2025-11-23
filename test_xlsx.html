@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Teste XLSX</title>
+</head>
+<body>
+    <h1>Teste de Exportação XLSX</h1>
+    <button onclick="testXLSXExport()">Testar Exportação XLSX</button>
+    <p id="status">Clique no botão para testar</p>
+
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    <script>
+        function testXLSXExport() {
+            const statusEl = document.getElementById('status');
+            
+            if (!window.XLSX) {
+                statusEl.textContent = '❌ Biblioteca XLSX não carregada';
+                return;
+            }
+            
+            // Dados de teste
+            const testData = [
+                { time: '14:30:15', read: 1, pH: 7.05, temperature: 25.2 },
+                { time: '14:30:17', read: 2, pH: 7.06, temperature: 25.1 },
+                { time: '14:30:19', read: 3, pH: 7.08, temperature: 25.3 },
+                { time: '14:30:21', read: 4, pH: 7.12, temperature: 25.2 },
+                { time: '14:30:23', read: 5, pH: 7.15, temperature: 25.1 }
+            ];
+            
+            const headers = ['time', 'read', 'pH', 'temperature'];
+            
+            try {
+                // Criar dados formatados para o Excel
+                const data = [headers, ...testData.map(row => headers.map(h => row[h] ?? ''))];
+                
+                // Criar workbook e worksheet
+                const wb = XLSX.utils.book_new();
+                const ws = XLSX.utils.aoa_to_sheet(data);
+                
+                // Configurar larguras das colunas
+                const colWidths = headers.map(header => {
+                    const maxLength = Math.max(
+                        header.length,
+                        ...testData.map(row => String(row[header] || '').length)
+                    );
+                    return { width: Math.min(Math.max(maxLength + 2, 10), 30) };
+                });
+                ws['!cols'] = colWidths;
+                
+                // Adicionar worksheet ao workbook
+                XLSX.utils.book_append_sheet(wb, ws, 'Teste');
+                
+                // Download do arquivo
+                const timestamp = new Date().toISOString().slice(0,19).replace(/[:-]/g,'');
+                XLSX.writeFile(wb, `teste_export_${timestamp}.xlsx`);
+                
+                statusEl.textContent = '✅ Arquivo XLSX exportado com sucesso!';
+                
+            } catch (e) {
+                statusEl.textContent = '❌ Erro ao exportar: ' + e.message;
+                console.error(e);
+            }
+        }
+    </script>
+</body>
+</html>

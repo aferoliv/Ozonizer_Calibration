@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Teste do Sistema de Análise</title>
+</head>
+<body>
+    <h1>Teste do Sistema de Análise de Titulação</h1>
+    <div>
+        <button onclick="testAnalysis()">Testar Análise</button>
+        <div id="results"></div>
+    </div>
+
+    <script>
+        // Função de média móvel
+        const movingAverage = (data, windowSize) => {
+            if (!data || data.length === 0 || windowSize <= 1) return data;
+            
+            const result = [];
+            const halfWindow = Math.floor(windowSize / 2);
+            
+            for (let i = 0; i < data.length; i++) {
+                let sum = 0;
+                let count = 0;
+                
+                const start = Math.max(0, i - halfWindow);
+                const end = Math.min(data.length - 1, i + halfWindow);
+                
+                for (let j = start; j <= end; j++) {
+                    if (data[j] !== undefined && data[j] !== null && !isNaN(data[j])) {
+                        sum += data[j];
+                        count++;
+                    }
+                }
+                
+                result[i] = count > 0 ? sum / count : data[i];
+            }
+            
+            return result;
+        };
+
+        // Função auxiliar para calcular regressão linear
+        const calculateLinearRegression = (xData, yData) => {
+            const n = xData.length;
+            if (n < 2) return { slope: 0, intercept: 0, correlation: 0 };
+            
+            const sumX = xData.reduce((a, b) => a + b, 0);
+            const sumY = yData.reduce((a, b) => a + b, 0);
+            const sumXY = xData.reduce((sum, x, i) => sum + x * yData[i], 0);
+            const sumX2 = xData.reduce((sum, x) => sum + x * x, 0);
+            const sumY2 = yData.reduce((sum, y) => sum + y * y, 0);
+            
+            const slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX);
+            const intercept = (sumY - slope * sumX) / n;
+            
+            // Calcular coeficiente de correlação
+            const numerator = n * sumXY - sumX * sumY;
+            const denominator = Math.sqrt((n * sumX2 - sumX * sumX) * (n * sumY2 - sumY * sumY));
+            const correlation = denominator === 0 ? 0 : numerator / denominator;
+            
+            return { slope, intercept, correlation };
+        };
+
+        // Função auxiliar para calcular variância
+        const calculateVariance = (data) => {
+            const mean = data.reduce((a, b) => a + b, 0) / data.length;
+            const variance = data.reduce((sum, x) => sum + Math.pow(x - mean, 2), 0) / data.length;
+            return variance;
+        };
+
+        // Função robusta para análise de sinal em janelas deslizantes
+        const analyzeSignalWindowed = (data, timeData, totalDurationMs, smoothWindowSize = 5) => {
+            if (!data || data.length < 20) return null;
+            
+            const smoothedData = movingAverage(data, smoothWindowSize);
+            
+            // Configurações para análise em janelas
+            const windowDurationMs = Math.min(5000, totalDurationMs / 6); // janelas de 5s ou 1/6 do tempo total
+            const minWindowPoints = Math.max(10, Math.floor(data.length / 10)); // mínimo 10 pontos por janela
+            
+            // Converter janela de tempo para pontos
+            const avgInterval = totalDurationMs / data.length;
+            const windowPoints = Math.max(minWindowPoints, Math.floor(windowDurationMs / avgInterval));
+            
+            console.log(`🔍 ANÁLISE EM JANELAS: janela=${windowDurationMs}ms, pontos=${windowPoints}, total=${data.length}`);
+            
+            // Analisar inclinações em janelas deslizantes
+            const windowAnalysis = [];
+            for (let start = 0; start + windowPoints < smoothedData.length; start += Math.floor(windowPoints / 2)) {
+                const end = Math.min(start + windowPoints, smoothedData.length - 1);
+                const windowData = smoothedData.slice(start, end + 1);
+                const windowTime = timeData.slice(start, end + 1);
+                
+                if (windowData.length < 5) continue;
+                
+                // Regressão linear para esta janela
+                const slope = calculateLinearRegression(windowTime, windowData);
+                const variance = calculateVariance(windowData);
+                const meanValue = windowData.reduce((a, b) => a + b, 0) / windowData.length;
+                
+                windowAnalysis.push({
+                    start,
+                    end,
+                    centerTime: (windowTime[0] + windowTime[windowTime.length - 1]) / 2,
+                    slope: slope.slope,
+                    correlation: slope.correlation,
+                    variance,
+                    meanValue,
+                    signalChange: windowData[windowData.length - 1] - windowData[0]
+                });
+            }
+            
+            if (windowAnalysis.length === 0) return null;
+            
+            // Encontrar a janela com maior inclinação significativa
+            const significantWindows = windowAnalysis.filter(w => 
+                Math.abs(w.slope) > 0.001 && // inclinação mínima
+                w.correlation > 0.7 && // boa correlação linear
+                w.variance > 0.001 // variação mínima nos dados
+            );
+            
+            console.log(`📊 JANELAS SIGNIFICATIVAS: ${significantWindows.length}/${windowAnalysis.length}`);
+            
+            if (significantWindows.length === 0) {
+                return {
+                    slope: "0.0000",
+                    riseTime: "0.00",
+                    signalVariation: "0.000",
+                    status: "no_significant_change",
+                    windowAnalysis
+                };
+            }
+            
+            // Ordenar por magnitude da inclinação
+            significantWindows.sort((a, b) => Math.abs(b.slope) - Math.abs(a.slope));
+            const bestWindow = significantWindows[0];
+            
+            // Expandir análise ao redor da melhor janela para capturar toda a rampa
+            const expandedStart = Math.max(0, bestWindow.start - windowPoints);
+            const expandedEnd = Math.min(smoothedData.length - 1, bestWindow.end + windowPoints);
+            
+            const finalData = smoothedData.slice(expandedStart, expandedEnd + 1);
+            const finalTime = timeData.slice(expandedStart, expandedEnd + 1);
+            
+            const finalSlope = calculateLinearRegression(finalTime, finalData);
+            const riseTime = (finalTime[finalTime.length - 1] - finalTime[0]) / 1000;
+            const signalVariation = finalData[finalData.length - 1] - finalData[0];
+            
+            console.log(`📈 MELHOR JANELA: início=${bestWindow.start}, fim=${bestWindow.end}, inclinação=${bestWindow.slope.toFixed(6)}`);
+            
+            return {
+                slope: finalSlope.slope.toFixed(6),
+                riseTime: riseTime.toFixed(2),
+                signalVariation: signalVariation.toFixed(4),
+                correlation: finalSlope.correlation.toFixed(3),
+                bestWindowIndex: windowAnalysis.indexOf(bestWindow),
+                windowAnalysis,
+                rampStart: expandedStart,
+                rampEnd: expandedEnd,
+                smoothedData
+            };
+        };
+
+        function testAnalysis() {
+            // Gerar dados de teste simulando um sinal de titulação
+            const testData = [];
+            const timeData = [];
+            const duration = 30000; // 30 segundos
+            const points = 100;
+            
+            for (let i = 0; i < points; i++) {
+                const time = (duration * i) / (points - 1);
+                let value;
+                
+                // Simular um sinal que fica estável, depois sobe, depois estabiliza
+                if (time < 10000) {
+                    // Primeira parte: estável com ruído
+                    value = 7.0 + Math.random() * 0.1;
+                } else if (time < 20000) {
+                    // Segunda parte: subida gradual
+                    const progress = (time - 10000) / 10000;
+                    value = 7.0 + progress * 2.5 + Math.random() * 0.1;
+                } else {
+                    // Terceira parte: estável novamente
+                    value = 9.5 + Math.random() * 0.1;
+                }
+                
+                testData.push(value);
+                timeData.push(time);
+            }
+            
+            console.log("🧪 INICIANDO TESTE DE ANÁLISE");
+            console.log(`Dados de teste: ${testData.length} pontos, duração: ${duration}ms`);
+            
+            const result = analyzeSignalWindowed(testData, timeData, duration, 5);
+            
+            const resultsDiv = document.getElementById('results');
+            if (result) {
+                resultsDiv.innerHTML = `
+                    <h2>Resultados da Análise:</h2>
+                    <p><strong>Inclinação:</strong> ${result.slope}</p>
+                    <p><strong>Tempo de subida:</strong> ${result.riseTime} s</p>
+                    <p><strong>Variação do sinal:</strong> ${result.signalVariation}</p>
+                    <p><strong>Correlação:</strong> ${result.correlation}</p>
+                    <p><strong>Janelas analisadas:</strong> ${result.windowAnalysis ? result.windowAnalysis.length : 'N/A'}</p>
+                    <p><strong>Status:</strong> ${result.status || 'completed'}</p>
+                `;
+                
+                console.log("✅ TESTE CONCLUÍDO COM SUCESSO");
+                console.log("Resultado:", result);
+            } else {
+                resultsDiv.innerHTML = '<p style="color: red;">❌ Falha na análise</p>';
+                console.log("❌ TESTE FALHOU");
+            }
+        }
+    </script>
+</body>
+</html>
